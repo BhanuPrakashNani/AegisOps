@@ -14,6 +14,14 @@ class Status(str, Enum):
     RESOLVED = "Resolved"
     CLOSED = "Closed"
 
+class IncidentCategory(str, Enum):
+    HALLUCINATION = "hallucination"
+    QUALITY_DEGRADATION = "quality_degradation"
+    SECURITY = "security"
+    LATENCY = "latency"
+    OUTAGE = "outage"
+    COST_SPIKE = "cost_spike"
+    OTHER = "other"
 class Incident(BaseModel):
     incident_id: str
     application: str
@@ -35,3 +43,4 @@ class IncidentUpdate(BaseModel):
     severity: Severity | None = None
     description: str | None = None
     status: Status | None = None
+
