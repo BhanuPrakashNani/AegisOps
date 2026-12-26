@@ -1,6 +1,7 @@
 from fastapi import FastAPI, status, Depends, HTTPException
 from pydantic import ValidationError
 from app.llm.client import LLMClient
+from app.llm.errors import LLMInvalidResponseError, LLMTimeoutError, LLMUnavailableError
 from app.models.incident import Incident, IncidentCreate, IncidentUpdate
 from app.models.triage import TriageResult
 from app.services.incident_service import create_incident, get_incidents, get_incident_by_id, update_incident
@@ -104,5 +105,21 @@ def triage_incident_endpoint(
             detail="Incident not found"
         )
     
-    return triage_incident(incident, llm_client)
+    try:
+        return triage_incident(incident, llm_client)
+    except LLMTimeoutError:
+        raise HTTPException(
+            status_code=504,
+            detail="The triage model did not respond in time. Please retry."
+        )
+    except LLMUnavailableError:
+        raise HTTPException(
+            status_code=503,
+            detail="The triage model is temporarily unavailable. Please retry shortly."
+        )
+    except LLMInvalidResponseError:
+        raise HTTPException(
+            status_code=502,
+            detail="The triage model returned an invalid response. Please retry."
+        )
     

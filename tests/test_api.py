@@ -7,6 +7,8 @@ from app.db.incident_repository import IncidentRepository
 from app.models.incident import IncidentCategory, Severity
 from app.models.triage import TriageResult
 from tests.fakes import FakeLLMClient
+from app.llm.errors import LLMInvalidResponseError, LLMTimeoutError, LLMUnavailableError
+
 
 client = TestClient(app)
 
@@ -47,7 +49,6 @@ def test_create_incident():
     )
 
     assert response.status_code == 201
-    print(response.json())
     data = response.json()
 
     assert data["application"] == "AegisOps"
@@ -121,7 +122,6 @@ def test_create_incident_invalid_severity(test_repository):
         }
     )
     assert response.status_code == 422
-    print(response.json())
     data = response.json()
     assert data["detail"][0]["loc"] == ["body", "severity"]
 
@@ -135,7 +135,6 @@ def test_create_incident_missing_field(test_repository):
         }
     )
     assert response.status_code == 422
-    print(response.json())
     data = response.json()
     assert data["detail"][0]["loc"] == ["body", "severity"]
 
@@ -262,7 +261,6 @@ def test_incident_triage(test_repository, fake_llm):
     )
 
     assert response.status_code == 201
-    print(response.json())
     data = response.json()
 
     incident_id = data["incident_id"]
@@ -284,5 +282,36 @@ def test_triage_missing_incident(test_repository, fake_llm):
             "detail": "Incident not found"
         }
     assert len(fake_llm.prompts) == 0
+
+
+@pytest.mark.parametrize(
+    "error, expected_status",
+    [
+        (LLMTimeoutError(), 504),
+        (LLMUnavailableError(), 503),
+        (LLMInvalidResponseError(), 502),
+    ],
+)
+def test_triage_llm_errors(test_repository, error, expected_status):
+    fake = FakeLLMClient(error=error)
+    app.dependency_overrides[get_llm_client] = lambda: fake
+
+    response = client.post(
+        "/incidents",
+        json={
+            "application": "AegisOps",
+            "model_name": "gpt-5",
+            "severity": "high",
+            "description": "Latency increased"
+        }
+    )
+    
+    data = response.json()
+    incident_id = data["incident_id"]
+    triage_response = client.post(
+        f"/incidents/{incident_id}/triage",
+    )
+
+    assert triage_response.status_code == expected_status
     
 
