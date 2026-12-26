@@ -2,8 +2,11 @@ from fastapi import FastAPI, status, Depends, HTTPException
 from fastapi.testclient import TestClient
 from app.main import app
 import pytest
-from app.config.dependencies import get_repository
+from app.config.dependencies import get_llm_client, get_repository
 from app.db.incident_repository import IncidentRepository
+from app.models.incident import IncidentCategory, Severity
+from app.models.triage import TriageResult
+from tests.fakes import FakeLLMClient
 
 client = TestClient(app)
 
@@ -233,3 +236,53 @@ def test_null_severity(test_repository):
     stored = get_response.json()
     assert stored["severity"] == "high"
     assert stored["incident_id"] == incident_id
+
+@pytest.fixture
+def fake_llm():
+    fake = FakeLLMClient(TriageResult(
+            reasoning="Latency increase points to an infrastructure issue.",
+            category=IncidentCategory.LATENCY,
+            suggested_severity=Severity.HIGH,
+            confidence=0.9,
+        )
+    )
+    app.dependency_overrides[get_llm_client] = lambda: fake
+    yield fake
+    app.dependency_overrides.clear()
+
+def test_incident_triage(test_repository, fake_llm):
+    response = client.post(
+        "/incidents",
+        json={
+            "application": "AegisOps",
+            "model_name": "gpt-5",
+            "severity": "high",
+            "description": "Latency increased"
+        }
+    )
+
+    assert response.status_code == 201
+    print(response.json())
+    data = response.json()
+
+    incident_id = data["incident_id"]
+    triage_response = client.post(
+        f"/incidents/{incident_id}/triage",
+    )
+
+    assert triage_response.status_code == 200
+    triage_data = triage_response.json()
+    assert triage_data["category"] == "latency"
+    assert triage_data["suggested_severity"] == "high"
+    assert len(fake_llm.prompts) == 1
+
+def test_triage_missing_incident(test_repository, fake_llm):
+    response = client.post("/incidents/does-not-exist/triage")
+
+    assert response.status_code == 404
+    assert response.json() == {
+            "detail": "Incident not found"
+        }
+    assert len(fake_llm.prompts) == 0
+    
+
