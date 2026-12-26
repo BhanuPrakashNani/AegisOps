@@ -30,6 +30,7 @@ class Incident(BaseModel):
     description: str
     status: Status
     timestamp: datetime
+    category: IncidentCategory | None = None
 
 class IncidentCreate(BaseModel):
     application: str
